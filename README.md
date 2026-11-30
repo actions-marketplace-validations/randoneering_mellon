@@ -226,6 +226,7 @@ revision='REPLACE_WITH_INTENDED_COMMIT'
   npm run build
   test -f dist/index.mjs
   test -f dist/scorer.mjs
+  test -f dist/detector/provenance.json
   sha256sum "$run/committed-dist/index.mjs" dist/index.mjs
   sha256sum "$run/committed-dist/scorer.mjs" dist/scorer.mjs
   diff -qr --no-dereference "$run/committed-dist" dist > "$run/dist.diff" || {
