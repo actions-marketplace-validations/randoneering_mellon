@@ -656,7 +656,7 @@ export function createControlServer(config, run = execute, review = reviewCandid
           if (job.requiresRebuild === true && (!done || !['built', 'generated'].includes(done.stage)
               || done.changedPaths.some(path => !done.generated.includes(path)))) { send(409, { error: 'publication_build_incomplete' }); return; }
           if (!Number.isSafeInteger(value.prNumber) || value.prNumber < 1 || !/^[a-f0-9]{40}$/.test(value.commitSha ?? '')
-              || value.prUrl !== `https://github.com/randoneering/mellon/pull/${value.prNumber}`) { send(400, { error: 'factory_request_rejected' }); return; }
+              || value.prUrl !== `https://github.com/randoneeringllc/mellon/pull/${value.prNumber}`) { send(400, { error: 'factory_request_rejected' }); return; }
           if (!job.requiresRebuild && (done?.stage !== 'source_committed' || done.source !== value.commitSha || done.head !== value.commitSha)) {
             send(409, { error: 'publication_source_incomplete' }); return;
           }

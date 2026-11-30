@@ -26,7 +26,7 @@ concurrency:
 
 jobs:
   build:
-    if: github.repository == 'randoneering/mellon' && github.ref == 'refs/heads/main'
+    if: github.repository == 'randoneeringllc/mellon' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
