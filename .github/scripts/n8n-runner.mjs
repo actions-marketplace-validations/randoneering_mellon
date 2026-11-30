@@ -51,7 +51,7 @@ class RunnerError extends Error {
 export function validateDispatch(input) {
   const fields = ['repository', 'event_name', 'ref', 'branch', 'source_sha', 'request_id'];
   if (!input || fields.some(field => typeof input[field] !== 'string' || input[field] !== input[field].trim()) ||
-      input.repository !== 'randoneering/mellon' || input.event_name !== 'workflow_dispatch' ||
+      input.repository !== 'randoneeringllc/mellon' || input.event_name !== 'workflow_dispatch' ||
       input.ref !== 'refs/heads/main' || !/^n8n\/issue-[1-9][0-9]*$/.test(input.branch) ||
       !Number.isSafeInteger(Number(input.branch.slice('n8n/issue-'.length))) ||
       !/^[a-f0-9]{40}$/.test(input.source_sha) || !/^n8n-[1-9][0-9]{0,19}$/.test(input.request_id)) {
@@ -65,7 +65,7 @@ export async function verifyRequestedHead(input, token, fetchImpl = fetch) {
   let data;
   try {
     if (typeof token !== 'string' || !token) throw new Error();
-    const response = await fetchImpl(`https://api.github.com/repos/randoneering/mellon/git/ref/heads/${request.branch}`, {
+    const response = await fetchImpl(`https://api.github.com/repos/randoneeringllc/mellon/git/ref/heads/${request.branch}`, {
       redirect: 'manual', signal: AbortSignal.timeout(15000),
       headers: { Accept: 'application/vnd.github+json', Authorization: `Bearer ${token}`, 'X-GitHub-Api-Version': '2022-11-28' },
     });
