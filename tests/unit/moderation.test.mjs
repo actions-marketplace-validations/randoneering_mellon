@@ -1,6 +1,7 @@
 import test from 'node:test';
+import MarkdownIt from 'markdown-it';
 import assert from 'node:assert/strict';
-import { moderate } from '../../src/moderation.mjs';
+import { DEFAULT_RESPONSE, moderate } from '../../src/moderation.mjs';
 
 const hash = 'a'.repeat(64);
 const inputHash = 'b'.repeat(64);
@@ -30,6 +31,194 @@ const responseOnlyInputsWithMode = () => ({ mode: 'enforce', autoClose: 'false' 
 const observeInputs = () => ({ mode: 'observe' });
 const observeWithoutLabelInputs = () => ({ mode: 'observe', reviewLabel: 'false' });
 const marker = `<!-- mellon-submission-moderation-v1 repo=o/r item=4 input=${inputHash} detector=${revision} model=${hash} -->`;
+
+test('default and literal custom responses precede a closed disclosure and the unchanged retry marker', async () => {
+  const defaultResponse = 'AI-assisted code is welcome. Please describe your work in your own words. If you have questions about the contribution policy, contact a maintainer.';
+  const customResponse = '\n  **Welcome!**\r\n\r\n> Explain your work.\n\n[Policy](https://example.com/policy)\n\n```text\n${literal} <tag> & words\n```\n\t';
+  assert.equal(DEFAULT_RESPONSE, defaultResponse);
+  for (const [eventName, key] of [['issues', 'issue'], ['pull_request_target', 'pull_request']]) {
+    for (const response of [undefined, customResponse]) {
+      for (const score of [0.8, 0.8000000000000002, 1]) {
+        const fixture = setup(score);
+        let postedBody;
+        const createComment = fixture.api.createComment;
+        fixture.api.createComment = async (item, login) => {
+          postedBody = item.body;
+          return createComment(item, login);
+        };
+        const outcome = await moderate({
+          getContext: () => ({ eventName, repository: 'o/r', payload: {
+            action: 'opened', repository: event.repository, [key]: event.issue,
+          } }),
+          getInputs: () => ({ ...(response === undefined ? {} : { response }), autoClose: 'false', reviewLabel: 'false' }),
+          api: fixture.api, score: fixture.score,
+        });
+        assert.equal(outcome.outcome, 'commented');
+        assert.equal(outcome.score, score);
+        const lead = response ?? defaultResponse;
+        assert.equal(postedBody, `${lead}\n\n<details>\n<summary>Why did Mellon flag this?</summary>\n\n- Automated score: ${score}\n- Cutoff: 0.80\n- Detector revision: ${revision}\n- Model SHA-256: ${hash}\n\nMeeting the cutoff triggered review. This detector was trained on code comments and can misjudge issue and PR descriptions. The score is neither proof of authorship nor an AI-written fraction.\n\n</details>\n\n${marker}`);
+        assert.deepEqual(Buffer.from(postedBody.slice(0, lead.length)), Buffer.from(lead));
+        assert.equal(postedBody.match(/<details>/g)?.length, 1);
+        assert.doesNotMatch(postedBody, /<details\s+open|<svg|<img|Title|Body/);
+        assert.deepEqual(fixture.calls, ['comments', 'state', 'post', 'state']);
+      }
+    }
+  }
+});
+
+test('enforcement checks the fully rendered comment before posting', async () => {
+  const run = async response => {
+    const fixture = setup();
+    let body;
+    const post = fixture.api.createComment;
+    fixture.api.createComment = item => { body = item.body; return post(item); };
+    const result = await moderate({ getContext, getInputs: () => ({ response, autoClose: 'false', reviewLabel: 'false' }), api: fixture.api, score: fixture.score });
+    return { body, result, calls: fixture.calls };
+  };
+  const overhead = (await run('```')).body.length - 6;
+  const budget = 65536 - overhead;
+  const fit = '`'.repeat(Math.floor(budget / 2)) + 'x'.repeat(budget % 2);
+  assert.equal((await run(fit)).body.length, 65536);
+  const rejected = await run(fit + 'x');
+  assert.equal(rejected.result.category, 'comment_too_long');
+  assert.equal(rejected.result.stage, 'comment_render');
+  assert.ok(!rejected.result.uncertainty && !rejected.result.partial);
+  assert.equal(rejected.body, undefined);
+  assert.deepEqual(rejected.calls, ['comments', 'state']);
+});
+
+test('unclosed custom code fences end before the disclosure without changing configured response bytes', async () => {
+  const cases = [
+    ['```', '```'],
+    ['```markdown\n**Example**', '```'],
+    ['~~~text\nExample', '~~~'],
+    ['  `````js\r\nconst greeting = "héllo";\r\n```', '`````'],
+    ['   ~~~~\rExample\r~~~\r```', '~~~~'],
+    ['```\n```not a closing fence', '```'],
+    ['```\n~~~\nExample', '```'],
+    ['```js\nExample\n```\n~~~~text\nAnother example', '~~~~'],
+    ['```js\nExample\n```', ''],
+    ['~~~\nExample\n~~~~ \t', ''],
+    ['```\nExample\n```\n', ''],
+    ['```not`a-fence', ''],
+    ['    ```', ''],
+  ];
+  for (const [eventName, key] of [['issues', 'issue'], ['pull_request_target', 'pull_request']]) {
+    for (const [response, closingFence] of cases) {
+      const fixture = setup();
+      let postedBody;
+      const createComment = fixture.api.createComment;
+      fixture.api.createComment = async item => {
+        postedBody = item.body;
+        return createComment(item);
+      };
+      const outcome = await moderate({
+        getContext: () => ({ eventName, repository: 'o/r', payload: {
+          action: 'opened', repository: event.repository, [key]: event.issue,
+        } }),
+        getInputs: () => ({ response, autoClose: 'false', reviewLabel: 'false' }),
+        api: fixture.api, score: fixture.score,
+      });
+      assert.equal(outcome.outcome, 'commented');
+      assert.deepEqual(Buffer.from(postedBody.slice(0, response.length)), Buffer.from(response));
+      const boundary = `${response}${closingFence ? `\n${closingFence}` : ''}\n\n`;
+      assert.equal(postedBody.slice(0, postedBody.indexOf('<details>')), boundary);
+      assert.ok(postedBody.startsWith('<details>\n<summary>Why did Mellon flag this?</summary>\n', boundary.length));
+      assert.ok(postedBody.endsWith(`</details>\n\n${marker}`));
+      assert.deepEqual(fixture.calls, ['comments', 'state', 'post', 'state']);
+    }
+  }
+});
+
+test('custom HTML comment openers cannot swallow the disclosure and preserve the exact response prefix', async () => {
+  const cases = [
+    ['<!--', ''],
+    ['<!-- unfinished comment\r\nhéllo\t', ''],
+    ['**Welcome**\n\n<!-- unfinished comment', ''],
+    ['<!-- closed -->\n<!-- unfinished', ''],
+    ['<!--\n```\n-->', ''],
+    ['<!--\n~~~\n-->', ''],
+    ['<!-- unfinished\n```', ''],
+    ['<!-- already closed -->', ''],
+    ['`<!--` is literal Markdown code', ''],
+    ['```text\n<!-- literal fenced content\n```', ''],
+  ];
+  for (const [eventName, key] of [['issues', 'issue'], ['pull_request_target', 'pull_request']]) {
+    for (const [response, closingFence] of cases) {
+      const fixture = setup();
+      let postedBody;
+      const createComment = fixture.api.createComment;
+      fixture.api.createComment = async item => {
+        postedBody = item.body;
+        return createComment(item);
+      };
+      const outcome = await moderate({
+        getContext: () => ({ eventName, repository: 'o/r', payload: {
+          action: 'opened', repository: event.repository, [key]: event.issue,
+        } }),
+        getInputs: () => ({ response, autoClose: 'false', reviewLabel: 'false' }),
+        api: fixture.api, score: fixture.score,
+      });
+      assert.equal(outcome.outcome, 'commented');
+      assert.deepEqual(Buffer.from(postedBody.slice(0, response.length)), Buffer.from(response));
+      const boundary = `${response}${closingFence ? `\n${closingFence}` : ''}\n\n<!-- -->\n\n`;
+      assert.equal(postedBody.slice(0, postedBody.indexOf('<details>')), boundary);
+      assert.ok(postedBody.startsWith('<details>\n<summary>Why did Mellon flag this?</summary>\n', boundary.length));
+      assert.equal(postedBody.lastIndexOf('-->', boundary.length), boundary.length - 5);
+      const rendered = new MarkdownIt('commonmark').render(postedBody);
+      assert.match(rendered, /<details>\n<summary>Why did Mellon flag this\?<\/summary>/);
+      assert.match(postedBody.slice(boundary.length), /- Automated score: 0\.8\n- Cutoff: 0\.80\n/);
+      assert.ok(postedBody.endsWith(`</details>\n\n${marker}`));
+      assert.deepEqual(fixture.calls, ['comments', 'state', 'post', 'state']);
+    }
+  }
+});
+
+test('old and new trusted bot responses are reused without reposting or editing on issue and PR reruns', async () => {
+  const oldResponse = "AI-assisted code is welcome. Please describe your work in your own words. This automated review can make mistakes. If this submission does not meet the repository's contribution policy, maintainers may close it. Contact a maintainer if you need help.";
+  const oldBody = `${oldResponse}\n\nAutomated score: 0.8 (cutoff 0.8). Detector: ${revision}. Model SHA-256: ${hash}.\n\n${marker}`;
+  for (const [eventName, key] of [['issues', 'issue'], ['pull_request_target', 'pull_request']]) {
+    const context = () => ({ eventName, repository: 'o/r', payload: {
+      action: 'opened', repository: event.repository, [key]: event.issue,
+    } });
+    const initial = setup();
+    let newBody;
+    const createComment = initial.api.createComment;
+    initial.api.createComment = async item => {
+      newBody = item.body;
+      return createComment(item);
+    };
+    assert.equal((await moderate({ getContext: context,
+      getInputs: () => ({ autoClose: 'false', reviewLabel: 'false' }),
+      api: initial.api, score: initial.score })).outcome, 'commented');
+    assert.equal(typeof newBody, 'string');
+    for (const body of [oldBody, newBody]) {
+      for (const autoClose of ['true', 'false']) {
+        for (const reviewLabel of ['true', 'false']) {
+          const comment = { id: 3, body, user: { login: 'GitHub-Actions[BoT]', type: 'Bot' } };
+          const fixture = setup(0.8, { comments: [comment] });
+          fixture.api.getReviewLabel = async () => { fixture.calls.push('label_lookup'); return { exists: true }; };
+          fixture.api.addLabel = async () => { fixture.calls.push('label_apply'); return { confirmed: true }; };
+          fixture.api.editComment = async () => { fixture.calls.push('edit'); };
+          for (let attempt = 0; attempt < 2; attempt++) {
+            const outcome = await moderate({ getContext: context,
+              getInputs: () => ({ autoClose, reviewLabel, response: '**New configured response**' }),
+              api: fixture.api, score: fixture.score });
+            assert.equal(outcome.outcome, autoClose === 'true' ? 'closed' : 'commented');
+            assert.equal(outcome.comment_id, 3);
+            assert.equal(outcome.partial, false);
+          }
+          assert.equal(comment.body, body);
+          assert.equal(fixture.calls.includes('post'), false);
+          assert.equal(fixture.calls.includes('edit'), false);
+          assert.equal(fixture.calls.filter(call => call === 'comments').length, 2);
+          assert.equal(fixture.calls.filter(call => call === 'close').length, autoClose === 'true' ? 2 : 0);
+          assert.equal(fixture.calls.filter(call => call === 'label_apply').length, reviewLabel === 'true' ? 2 : 0);
+        }
+      }
+    }
+  }
+});
 
 test('enforce mode applies enabled review labels after responses for issues and pull requests', async () => {
   for (const [eventName, itemKey] of [

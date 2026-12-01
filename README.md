@@ -150,22 +150,124 @@ See [personalized detection experiments](docs/personalized-detection.md).
 
 ## Build and test
 
-Use Node 24 and the checked-in lockfiles:
+### Prerequisites
 
-```sh
-npm ci --ignore-scripts
-npm ci --prefix detector --ignore-scripts
-npm run verify:assets
-npm run test:build
-npm test
-npm run test:parity
-npm run build
-npm run validate:release
+Run from the root of a trusted Git checkout with its committed `dist/` files present.
+Use Linux x86-64, Node 24, npm, and Git; the root dependencies explicitly include the platform-specific `@esbuild/linux-x64` package, so the locked install is not promised to work on other platforms.
+The clean-output comparison below also needs Bash, GNU diffutils, and coreutils (`mktemp`, `mv`, and `sha256sum`).
+You need writable checkout and temporary storage, plus npm registry access or enough cached packages for both installs.
+Install development dependencies too: do not use production-only installs or an environment that omits dev dependencies.
+No moderation token or live GitHub writes are needed.
+
+Record the starting revision, tool versions, and working-tree status:
+
+```bash
+git rev-parse HEAD
+node --version
+npm --version
+git status --short --untracked-files=all
 ```
 
+Node patch and npm versions are not pinned by this repository; include the actual versions in your evidence.
+Both `package-lock.json` and `detector/package-lock.json` are required.
+In particular, `scripts/build.mjs` reads dependency licenses from the detector installation, even though some dependencies also exist at the root.
+
+### Release checks
+
+Run this fail-fast Bash block in CI order, retaining the transcript and exit status:
+
+```bash
+(
+  set -eu
+  node -e 'if (process.versions.node.split(".")[0] !== "24") process.exit(1)'
+  npm ci --ignore-scripts
+  npm ci --prefix detector --ignore-scripts
+  npm run verify:assets
+  npm run test:build
+  npm test
+  npm run test:parity
+  npm run build
+  test -z "$(git status --porcelain --untracked-files=all -- dist)"
+  npm run validate:release
+)
+```
+
+Keep the suites sequential and do not delete the committed distribution before this sequence.
 The test runners serialize files because build-safety tests rewrite `dist/` while other tests read it.
+The Git status guard detects staged, unstaged, deleted, and untracked distribution changes; if it fails, record `git status --short --untracked-files=all -- dist` for diagnosis.
 The build produces the bundled Action, scorer, detector assets, metadata, and third-party notices in `dist/`.
-Include those files in a release commit; the Action does not install packages or download models at runtime.
+Include those files in a release commit when required by a source change; the Action does not install packages or download models at runtime.
+
+### Reproduce from an empty output path
+
+The normal build overlays `dist/`, so an obsolete committed file can survive and leave Git status clean.
+Check separately that the entire distribution can be rebuilt from an absent output path.
+Use the explicit intended trusted commit, including its committed distribution, not an unspecified branch head or a source-only candidate awaiting generated files.
+This procedure checks that selected commit, not uncommitted edits in your current checkout.
+
+Capture a terminal transcript for the whole procedure. Replace the placeholder below with the intended revision before running it from the repository root in Bash:
+
+```bash
+revision='REPLACE_WITH_INTENDED_COMMIT'
+(
+  set -eu
+  sha=$(git rev-parse --verify --end-of-options "${revision:?supply a revision}^{commit}")
+  node -e 'if (process.versions.node.split(".")[0] !== "24") process.exit(1)'
+  run=$(mktemp -d)
+  echo "Evidence directory: $run"
+  echo "Revision: $sha"
+  node --version
+  npm --version
+  git worktree add --quiet --detach "$run/checkout" "$sha"
+  cd "$run/checkout"
+  mv dist "$run/committed-dist"
+  npm ci --ignore-scripts
+  npm ci --prefix detector --ignore-scripts
+  npm run build
+  test -f dist/index.mjs
+  test -f dist/scorer.mjs
+  test -f dist/detector/provenance.json
+  sha256sum "$run/committed-dist/index.mjs" dist/index.mjs
+  sha256sum "$run/committed-dist/scorer.mjs" dist/scorer.mjs
+  diff -qr --no-dereference "$run/committed-dist" dist > "$run/dist.diff" || {
+    result=$?
+    cat "$run/dist.diff"
+    exit "$result"
+  }
+  echo "PASS: rebuilt dist matches committed dist"
+)
+```
+
+Record the subshell's exit status immediately (for example, `echo "$?"` in the calling shell), before running another command.
+Retain the transcript, resolved full SHA, versions, exit status, entrypoint hashes, and `dist.diff` in the printed evidence directory.
+A passing comparison requires a successful build, matching hashes for each entrypoint pair, and an empty whole-directory diff.
+GNU diff exit status 1 means changed, missing, or extra paths; record each path. Other errors leave verification incomplete.
+If failure occurs before a diff or evidence directory exists, record that stopping point rather than claiming a comparison result.
+
+After recording the result, return to the original repository root and remove only the newly created disposable checkout with `git worktree remove --force /printed/evidence/directory/checkout`, substituting its actual printed path.
+Keep the sibling `committed-dist`, transcript, and comparison evidence; do not remove other worktrees or the evidence directory.
+
+`verify:assets` checks detector asset integrity; `test:parity` checks source scoring against reference fixtures.
+`validate:release` checks Action/template metadata and selected distributable files.
+Neither parity nor release validation establishes byte-for-byte distribution equality: the Git status guard and the separate empty-output, whole-directory comparison serve that purpose.
+
+### Report results and stopping points
+
+Stop at the first failure; do not continue and imply the sequence passed.
+The execution report must include:
+
+- The revision and environment, initial working-tree status, commands actually run, their exit statuses, and sanitized evidence for any missing prerequisite or first failed command.
+- Any human intervention, or explicitly “none.”
+- Each retry command, what changed before retrying, and its result, or “not attempted.”
+- Every changed, missing, or extra generated path when comparison fails.
+- Qodo review evidence (review ID, covered patch or commit, result, and finding dispositions), or the precise stopping point if review is unavailable or incomplete. Report review separately from build reproducibility.
+
+Distinguish observed results from proposed commands, mocked test coverage, and unverified live behavior.
+Do not include credentials, private submission text, or raw API responses in shared evidence.
+Do not hand-edit generated output, update lockfiles, or regenerate parity fixtures to force checks to pass.
+A distribution mismatch is an investigation result, not permission to expand a documentation-only task.
+These instructions are not evidence of execution or publication readiness; final publication still needs the applicable build, artifact, signature, and head checks.
+
 Repository maintainers can use the [isolated n8n build runner](docs/n8n-build-runner.md) to test approved source commits and export generated bundles without giving the runner publication credentials.
 The experimental [offline T3 Code worker bootstrap](docs/factory-worker.md) documents a separate, restricted T3 Code/Pi environment; it does not enable the issue factory.
 

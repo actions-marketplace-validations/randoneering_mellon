@@ -40,7 +40,7 @@ Metadata exposes `token`, `allowlist`, `response`, `mode`, `auto-close`, `review
 | `token` | None | Pass `${{ secrets.GITHUB_TOKEN }}` or a short-lived moderation App installation token explicitly for GitHub API calls; keep it secret and never print it. |
 | `moderation-bot-login` | `github-actions[bot]` | Trusted expected Bot author for the supplied token. Omitted or exactly empty uses the default; otherwise one bounded login with literal `[bot]` suffix, normalized case-insensitively. Does not change authorship or avatar. |
 | `allowlist` | Empty JSON array `[]` | JSON array of exact account logins. Case-insensitive equality only, including explicitly named bot accounts; no wildcards or implicit role exemptions. |
-| `response` | Packaged human-voice message | Literal, nonempty UTF-8 text, at most 32 KiB. No interpolation or template evaluation. Used only in enforce mode. |
+| `response` | Packaged human-voice message | Literal, nonempty UTF-8 text, at most 32 KiB. Configured whitespace and Markdown are preserved, with no interpolation or template evaluation. Used only in enforce mode. |
 | `mode` | `enforce` | Exact value `enforce` or `observe`. The input is trusted Action configuration, never submission content. |
 | `auto-close` | `'true'` | Accepts `'true'` or `'false'` in any letter case. In `enforce`, `'false'` posts the response without closing the item; observe mode does not comment or close either way. |
 | `review-label` | `'true'` | Accepts `'true'` or `'false'` in any letter case. Shared across modes; `'false'` disables automatic labels. |
@@ -52,7 +52,19 @@ Outcome-label provisioning failures do not block moderation.
 An existing outcome label prevents renewed pending labeling and closure, including when automatic labeling is disabled; unreadable outcome labels stop those writes safely.
 See [label workflow and metrics](moderation.md#label-workflow) for manual review and retry limits. The Action does not scan or alter past items. Submission text, workspace files, and `.mellon.json` cannot set policy.
 
-The default response welcomes AI-assisted code while asking contributors to describe the work in their own words, explains that automated classification can be mistaken, and points contributors to maintainers. The score is not proof of authorship, understanding, or contribution quality. Issue and PR calibration is unvalidated; the cutoff is a repository policy threshold, not a calibrated authorship probability. Historical dataset evaluation and calibration remain separate follow-up work.
+In enforce mode, the default visible response is:
+
+> AI-assisted code is welcome. Please describe your work in your own words. If you have questions about the contribution policy, contact a maintainer.
+
+A custom `response` replaces that lead, preserving its configured text, whitespace, and Markdown. If the response leaves a backtick or tilde code fence unclosed, Mellon appends a matching closing fence before the disclosure so the explanation is not swallowed by the code block; it does not rewrite the configured response bytes. When the response contains `<!--`, Mellon also appends an invisible HTML comment boundary before the disclosure, terminating an unfinished comment while preserving the custom response as an exact prefix. Mellon appends a closed-by-default GitHub Markdown disclosure titled **Why did Mellon flag this?** after either lead. Opening it shows the actual unrounded automated score, fixed cutoff `0.80`, detector revision, and model SHA-256 on separate labeled lines. The explanation says that meeting the cutoff triggered review and that the detector, trained on code comments, can misjudge issue and PR descriptions. The score is neither proof of authorship nor an AI-written fraction. The generated disclosure contains no chart, submission excerpts, or word-level attribution. Observe mode remains comment-free.
+
+Close raw HTML elements in a custom response before the end of the message.
+For example, an unclosed `<details>` can nest Mellon's explanation inside your disclosure, and an unclosed `<pre>` can prevent the explanation from rendering as a separate disclosure.
+Mellon preserves your HTML rather than guessing where to close it.
+
+The hidden retry marker remains after the disclosure. Matching trusted bot comments in either the previous inline-score format or the disclosure format are reused without reposting or editing them; existing comments are not reformatted on reruns.
+
+The score is not proof of understanding or contribution quality either. Issue and PR calibration is unvalidated; the cutoff is a repository policy threshold, not a calibrated authorship probability. Historical dataset evaluation and calibration remain separate follow-up work.
 
 Changing `auto-close` only affects a later run. Setting it to `'false'` does not reopen items already closed. Setting it to `'true'` can close an eligible open item without an outcome label after Mellon reuses its matching bot response. Mellon does not duplicate a confirmed matching response on reruns.
 

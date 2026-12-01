@@ -99,7 +99,7 @@ export async function reviewCandidate(candidate, config) {
     await mkdir(config.reviewDir, { recursive: true, mode: 0o700 });
     const root = await mkdtemp(join(config.reviewDir, 'candidate-'));
     result.snapshotDir = root;
-    await run('git', ['-c', 'core.hooksPath=/dev/null', 'clone', '--quiet', 'https://github.com/randoneering/mellon.git', root], undefined);
+    await run('git', ['-c', 'core.hooksPath=/dev/null', 'clone', '--quiet', 'https://github.com/randoneeringllc/mellon.git', root], undefined);
     for (const args of candidateCheckoutCommands(root, config.baseSha, checked.digest)) await run('git', args);
     if (await run('git', ['-C', root, 'rev-parse', 'HEAD']) !== config.baseSha) throw new Error(ERROR);
     await applyCandidateFiles(root, checked.files, args => run('git', ['-C', root, ...args]));
@@ -116,7 +116,7 @@ export async function reviewCandidate(candidate, config) {
     if (!/^([2-9]|[1-9][0-9]+)\./.test(version)) throw new Error(ERROR);
     await run('qodo', ['read', 'whoami', '--json', '--skill', 'qodo-review', '--skill-version', '1.10.14', '--distribution', 'skills-sh'], root);
     stage = 'qodo_submission';
-    const submitted = JSON.parse(await run('qodo', ['review', '--base', config.baseSha, '--repo', 'randoneering/mellon', '--context-file', contextFile, '--async', '--json'], root, 90000));
+    const submitted = JSON.parse(await run('qodo', ['review', '--base', config.baseSha, '--repo', 'randoneeringllc/mellon', '--context-file', contextFile, '--async', '--json'], root, 90000));
     if (!submitted.operation_id) throw new Error(ERROR);
     result.operationId = submitted.operation_id;
     await writeFile(join(config.reviewDir, `${checked.digest}.operation.json`), JSON.stringify({ operationId: submitted.operation_id, treeSha, candidateDigest: checked.digest, snapshotDir: root }), { flag: 'wx', mode: 0o600 });

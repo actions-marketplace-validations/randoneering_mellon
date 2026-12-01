@@ -887,16 +887,16 @@ test('publication is claimed once; an unfinished claim cannot be retaken, and pu
   const { app } = await approvedJob(t, { title: 'test(x): add cases', summary: 'Adds cases.' });
   const active = await (await call(app.url, '/jobs/active')).json();
   assert.equal(active.job.jobId, JOB.jobId);
-  assert.equal((await call(app.url, `/jobs/${JOB.jobId}/published`, 'POST', { prNumber: 9, prUrl: 'https://github.com/randoneering/mellon/pull/9', commitSha: 'a'.repeat(40) })).status, 409);
+  assert.equal((await call(app.url, `/jobs/${JOB.jobId}/published`, 'POST', { prNumber: 9, prUrl: 'https://github.com/randoneeringllc/mellon/pull/9', commitSha: 'a'.repeat(40) })).status, 409);
   assert.equal((await call(app.url, `/jobs/${JOB.jobId}/claim`, 'POST', { action: 'publish' })).status, 200);
   assert.equal((await call(app.url, `/jobs/${JOB.jobId}/claim`, 'POST', { action: 'publish' })).status, 409);
   assert.equal((await post(app.url, JOB2)).status, 409);
-  for (const body of [{ prNumber: 9, prUrl: 'https://evil.example/pull/9', commitSha: 'a'.repeat(40) }, { prNumber: 9, prUrl: 'https://github.com/randoneering/mellon/pull/10', commitSha: 'a'.repeat(40) }, { prNumber: 9, prUrl: 'https://github.com/randoneering/mellon/pull/9', commitSha: 'zz' }]) {
+  for (const body of [{ prNumber: 9, prUrl: 'https://github.com/randoneering/mellon/pull/9', commitSha: 'a'.repeat(40) }, { prNumber: 9, prUrl: 'https://evil.example/pull/9', commitSha: 'a'.repeat(40) }, { prNumber: 9, prUrl: 'https://github.com/randoneeringllc/mellon/pull/10', commitSha: 'a'.repeat(40) }, { prNumber: 9, prUrl: 'https://github.com/randoneeringllc/mellon/pull/9', commitSha: 'zz' }]) {
     assert.equal((await call(app.url, `/jobs/${JOB.jobId}/published`, 'POST', body)).status, 400);
   }
-  assert.equal((await call(app.url, `/jobs/${JOB.jobId}/published`, 'POST', { prNumber: 9, prUrl: 'https://github.com/randoneering/mellon/pull/9', commitSha: 'a'.repeat(40) })).status, 409);
+  assert.equal((await call(app.url, `/jobs/${JOB.jobId}/published`, 'POST', { prNumber: 9, prUrl: 'https://github.com/randoneeringllc/mellon/pull/9', commitSha: 'a'.repeat(40) })).status, 409);
   assert.equal((await stage(app, { stage: 'source_committed', commitSha: 'a'.repeat(40) })).status, 200);
-  assert.equal((await call(app.url, `/jobs/${JOB.jobId}/published`, 'POST', { prNumber: 9, prUrl: 'https://github.com/randoneering/mellon/pull/9', commitSha: 'a'.repeat(40) })).status, 200);
+  assert.equal((await call(app.url, `/jobs/${JOB.jobId}/published`, 'POST', { prNumber: 9, prUrl: 'https://github.com/randoneeringllc/mellon/pull/9', commitSha: 'a'.repeat(40) })).status, 200);
   assert.equal((await (await call(app.url, '/jobs/' + JOB.jobId)).json()).state, 'published');
   assert.equal((await (await call(app.url, '/jobs/active')).json()).job, null);
   assert.equal((await post(app.url, JOB2)).status, 202);
@@ -906,7 +906,7 @@ test('a failed publication write keeps the slot occupied until a durable retry',
   const { app, dir } = await approvedJob(t);
   const sha = 'a'.repeat(40);
   const publish = () => call(app.url, `/jobs/${JOB.jobId}/published`, 'POST', {
-    prNumber: 9, prUrl: 'https://github.com/randoneering/mellon/pull/9', commitSha: sha,
+    prNumber: 9, prUrl: 'https://github.com/randoneeringllc/mellon/pull/9', commitSha: sha,
   });
   assert.equal((await call(app.url, `/jobs/${JOB.jobId}/claim`, 'POST', { action: 'publish' })).status, 200);
   assert.equal((await stage(app, { stage: 'source_committed', commitSha: sha })).status, 200);
@@ -1168,8 +1168,8 @@ test('generated commits must chain from the recorded head, once per generated pa
   assert.equal((await stage(app, { stage: 'generated', expectedHead: G1, headSha: G2, path: 'dist/index.mjs' })).status, 409);
   assert.equal((await stage(app, { stage: 'generated', expectedHead: G1, headSha: G2, path: 'dist/build-meta.json' })).status, 200);
   // Publication must name the last generated head.
-  assert.equal((await call(app.url, `/jobs/${JOB.jobId}/published`, 'POST', { prNumber: 9, prUrl: 'https://github.com/randoneering/mellon/pull/9', commitSha: G1 })).status, 409);
-  assert.equal((await call(app.url, `/jobs/${JOB.jobId}/published`, 'POST', { prNumber: 9, prUrl: 'https://github.com/randoneering/mellon/pull/9', commitSha: G2 })).status, 200);
+  assert.equal((await call(app.url, `/jobs/${JOB.jobId}/published`, 'POST', { prNumber: 9, prUrl: 'https://github.com/randoneeringllc/mellon/pull/9', commitSha: G1 })).status, 409);
+  assert.equal((await call(app.url, `/jobs/${JOB.jobId}/published`, 'POST', { prNumber: 9, prUrl: 'https://github.com/randoneeringllc/mellon/pull/9', commitSha: G2 })).status, 200);
 });
 
 test('a live runner stage holds the claim past the plain claim age; an overrun stage can be released', async t => {
@@ -1195,7 +1195,7 @@ test('the runner stage budget is bounded', async () => {
 
 test('a rebuild job cannot be published before its build is recorded and every changed file is committed', async t => {
   const app = await approvedRebuild(t);
-  const publish = commitSha => call(app.url, `/jobs/${JOB.jobId}/published`, 'POST', { prNumber: 9, prUrl: 'https://github.com/randoneering/mellon/pull/9', commitSha });
+  const publish = commitSha => call(app.url, `/jobs/${JOB.jobId}/published`, 'POST', { prNumber: 9, prUrl: 'https://github.com/randoneeringllc/mellon/pull/9', commitSha });
   await call(app.url, `/jobs/${JOB.jobId}/claim`, 'POST', { action: 'publish' });
   await stage(app, { stage: 'source_committed', commitSha: SRC });
   assert.equal((await publish(SRC)).status, 409, 'no runner yet');
@@ -1214,5 +1214,5 @@ test('a rebuild whose generated files are unchanged publishes on the source comm
   await stage(app, { stage: 'runner', requestId: 'n8n-1000001' });
   const built = await (await stage(app, { stage: 'built', runId: '123', changedPaths: [] })).json();
   assert.equal(built.publishStage, 'built');
-  assert.equal((await call(app.url, `/jobs/${JOB.jobId}/published`, 'POST', { prNumber: 9, prUrl: 'https://github.com/randoneering/mellon/pull/9', commitSha: SRC })).status, 200);
+  assert.equal((await call(app.url, `/jobs/${JOB.jobId}/published`, 'POST', { prNumber: 9, prUrl: 'https://github.com/randoneeringllc/mellon/pull/9', commitSha: SRC })).status, 200);
 });
