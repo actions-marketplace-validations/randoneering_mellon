@@ -66,6 +66,27 @@ test('default and literal custom responses precede a closed disclosure and the u
   }
 });
 
+test('enforcement checks the fully rendered comment before posting', async () => {
+  const run = async response => {
+    const fixture = setup();
+    let body;
+    const post = fixture.api.createComment;
+    fixture.api.createComment = item => { body = item.body; return post(item); };
+    const result = await moderate({ getContext, getInputs: () => ({ response, autoClose: 'false', reviewLabel: 'false' }), api: fixture.api, score: fixture.score });
+    return { body, result, calls: fixture.calls };
+  };
+  const overhead = (await run('```')).body.length - 6;
+  const budget = 65536 - overhead;
+  const fit = '`'.repeat(Math.floor(budget / 2)) + 'x'.repeat(budget % 2);
+  assert.equal((await run(fit)).body.length, 65536);
+  const rejected = await run(fit + 'x');
+  assert.equal(rejected.result.category, 'comment_too_long');
+  assert.equal(rejected.result.stage, 'comment_render');
+  assert.ok(!rejected.result.uncertainty && !rejected.result.partial);
+  assert.equal(rejected.body, undefined);
+  assert.deepEqual(rejected.calls, ['comments', 'state']);
+});
+
 test('unclosed custom code fences end before the disclosure without changing configured response bytes', async () => {
   const cases = [
     ['```', '```'],

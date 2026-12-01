@@ -13283,6 +13283,12 @@ Meeting the cutoff triggered review. This detector was trained on code comments 
 </details>
 
 ${marker}`;
+        if ([...body].length > 65536) {
+          return safeFailure(
+            "Shorten the configured response or close its Markdown fence.",
+            { stage: "comment_render", category: "comment_too_long" }
+          );
+        }
         try {
           existing = await api.createComment({ ...context, body }, expectedLogin);
           if (!genuine(existing, marker, expectedLogin) || existing.body !== body) throw new Error("Created comment identity or content is invalid.");
@@ -13506,7 +13512,8 @@ async function writeOutputs(filename, content) {
 var FAILURE_CATEGORIES = /* @__PURE__ */ new Map([
   ["comment_inventory", /* @__PURE__ */ new Set(["comment_inventory_failed", "moderation_identity_migration_conflict", "moderation_identity_mismatch"])],
   ["comment_reconciliation", /* @__PURE__ */ new Set(["comment_reconciliation_failed", "moderation_identity_migration_conflict", "moderation_identity_mismatch"])],
-  ["comment_create", /* @__PURE__ */ new Set(["comment_unconfirmed"])]
+  ["comment_create", /* @__PURE__ */ new Set(["comment_unconfirmed"])],
+  ["comment_render", /* @__PURE__ */ new Set(["comment_too_long"])]
 ]);
 function normalizeResult(result) {
   const diagnostic = result?.outcome === "error" && FAILURE_CATEGORIES.get(result.stage)?.has(result.category) ? { stage: result.stage, category: result.category } : {};
@@ -13693,10 +13700,11 @@ Input SHA-256: ${result.provenance.inputSha256}` : ""}` : "";
   const labelNote = result.outcome === "flagged" && result.labelApplied ? "\n\nLabel: mellon: review" : "";
   const uncertainty = result.outcome === "error" && result.uncertainty ? "\n\nResponse confirmation: uncertain" : "";
   const identityNote = result.category === "moderation_identity_migration_conflict" ? "\nManual review required. Retry with the default identity (github-actions[bot]) only when it is the sole response identity. Switching configuration cannot re-author comments." : result.category === "moderation_identity_mismatch" ? "\nManual review required. Check that the token and moderation-bot-login match. Another Bot response is not trusted confirmation." : "";
+  const sizeNote = result.category === "comment_too_long" ? "\nShorten the configured response or close its Markdown fence. No comment was posted." : "";
   const diagnostic = result.stage && result.category ? `
 
 Failure stage: ${result.stage}
-Failure category: ${result.category}${identityNote}` : "";
+Failure category: ${result.category}${identityNote}${sizeNote}` : "";
   const setupNote = result.outcomeLabelsIncomplete ? "\n\nOutcome-label setup is incomplete. Create missing review outcome labels manually in repository settings." : "";
   try {
     const handle = await open(filename, "a");

@@ -277,6 +277,10 @@ Meeting the cutoff triggered review. This detector was trained on code comments 
 </details>
 
 ${marker}`;
+        if ([...body].length > 65_536) {
+          return safeFailure('Shorten the configured response or close its Markdown fence.',
+            { stage: 'comment_render', category: 'comment_too_long' });
+        }
         try {
           existing = await api.createComment({ ...context, body }, expectedLogin);
           if (!genuine(existing, marker, expectedLogin) || existing.body !== body) throw new Error('Created comment identity or content is invalid.');
