@@ -93,7 +93,7 @@ for (const [input, name] of [['autoClose', 'auto-close'], ['reviewLabel', 'revie
 }
 
 test('defaults allowlist and validates literal response and fixed cutoff', () => {
-  assert.deepEqual(parsePolicy({}), { allowlist: [], response: "AI-assisted code is welcome. Please describe your work in your own words. This automated review can make mistakes. If this submission does not meet the repository's contribution policy, maintainers may close it. Contact a maintainer if you need help.", cutoff: 0.8, mode: 'enforce', autoClose: true, reviewLabel: true, moderationBotLogin: 'github-actions[bot]' });
+  assert.deepEqual(parsePolicy({}), { allowlist: [], response: "AI-assisted code is welcome. Please describe your work in your own words. If you have questions about the contribution policy, contact a maintainer.", cutoff: 0.8, mode: 'enforce', autoClose: true, reviewLabel: true, moderationBotLogin: 'github-actions[bot]' });
   assert.deepEqual(parsePolicy(validInputs).allowlist, []);
   assert.deepEqual(parsePolicy({ allowlist: '["Alice", "dependabot[bot]"]', response: 'Exact words.' }).allowlist, ['Alice', 'dependabot[bot]']);
   for (const bad of [
@@ -101,6 +101,12 @@ test('defaults allowlist and validates literal response and fixed cutoff', () =>
     { allowlist: '[1]' }, { allowlist: '[] trailing' }, { response: '' }, { mode: 'observe', apiHost: 'x' }, { response: '   ' },
     { response: 'é'.repeat(16385) }, { cutoff: '0.2' }, { apiHost: 'evil.invalid' },
   ]) assert.throws(() => parsePolicy({ ...validInputs, ...bad }));
+});
+
+test('preserves custom response bytes, surrounding whitespace, and Markdown', () => {
+  const response = '\n  **Your work is welcome.**\r\n\r\n> Please explain it.\n\n[Policy](https://example.com/policy)\n\n```text\n${literal} <tag> & words\n```\n\t';
+  assert.equal(parsePolicy({ response }).response, response);
+  assert.deepEqual(Buffer.from(parsePolicy({ response }).response), Buffer.from(response));
 });
 
 test('lazy eligible continuation runs only for eligible valid inputs', async () => {
