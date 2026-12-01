@@ -1,4 +1,4 @@
-const DEFAULT_RESPONSE = "AI-assisted code is welcome. Please describe your work in your own words. This automated review can make mistakes. If this submission does not meet the repository's contribution policy, maintainers may close it. Contact a maintainer if you need help.";
+const DEFAULT_RESPONSE = "AI-assisted code is welcome. Please describe your work in your own words. If you have questions about the contribution policy, contact a maintainer.";
 const EVENT_LIMIT = 4 * 1024 * 1024;
 const RESPONSE_LIMIT = 32 * 1024;
 const ACCOUNT_PATTERN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?(?:\[bot\])?$/i;

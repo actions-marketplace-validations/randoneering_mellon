@@ -7530,7 +7530,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 // src/inputs.mjs
-var DEFAULT_RESPONSE = "AI-assisted code is welcome. Please describe your work in your own words. This automated review can make mistakes. If this submission does not meet the repository's contribution policy, maintainers may close it. Contact a maintainer if you need help.";
+var DEFAULT_RESPONSE = "AI-assisted code is welcome. Please describe your work in your own words. If you have questions about the contribution policy, contact a maintainer.";
 var EVENT_LIMIT = 4 * 1024 * 1024;
 var RESPONSE_LIMIT = 32 * 1024;
 var ACCOUNT_PATTERN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?(?:\[bot\])?$/i;
@@ -12990,6 +12990,7 @@ function prepareSubmission(title, body = null) {
 }
 
 // src/moderation.mjs
+var responseMarkdown = new MarkdownItCallable("commonmark");
 var CUTOFF = 0.8;
 var REVIEW_LABEL2 = "mellon: review";
 var PROTOCOL = "mellon-submission-moderation-v1";
@@ -12999,6 +13000,16 @@ function safeFailure(message, state = {}) {
 }
 function validClassification(result) {
   return result && result.protocol_version === 1 && result.outcome === "classified" && Number.isFinite(result.robot_score) && result.robot_score >= 0 && result.robot_score <= 1 && typeof result.detector_revision === "string" && /^[a-f0-9]{40}$/.test(result.detector_revision) && /^[a-f0-9]{64}$/.test(result.model_sha256) && /^[a-f0-9]{64}$/.test(result.input_sha256);
+}
+function closeResponseMarkdown(response) {
+  const probe = response.replace(/\r\n?/g, "\n") + "\n\nMellon boundary";
+  const endLine = probe.split("\n").length;
+  const openFence = responseMarkdown.parse(probe, {}).find((token) => token.type === "fence" && token.map?.[1] === endLine)?.markup;
+  const closedFence = openFence ? `${response}
+${openFence}` : response;
+  return response.includes("<!--") ? `${closedFence}
+
+<!-- -->` : closedFence;
 }
 function markerFor(context, result) {
   return `<!-- ${PROTOCOL} repo=${context.repository} item=${context.number} input=${result.input_sha256} detector=${result.detector_revision} model=${result.model_sha256} -->`;
@@ -13257,9 +13268,19 @@ async function moderate({ getContext, getInputs, api, score, prepare = prepareSu
       let posted = Boolean(existing);
       if (!existing) {
         if (!await currentMatches(api, context)) return { outcome: "skipped", reason: "stale_before_comment", cutoff: CUTOFF, score: classified.robot_score, partial: false };
-        const body = `${policy.response}
+        const body = `${closeResponseMarkdown(policy.response)}
 
-Automated score: ${classified.robot_score} (cutoff ${CUTOFF}). Detector: ${classified.detector_revision}. Model SHA-256: ${classified.model_sha256}.
+<details>
+<summary>Why did Mellon flag this?</summary>
+
+- Automated score: ${classified.robot_score}
+- Cutoff: ${CUTOFF.toFixed(2)}
+- Detector revision: ${classified.detector_revision}
+- Model SHA-256: ${classified.model_sha256}
+
+Meeting the cutoff triggered review. This detector was trained on code comments and can misjudge issue and PR descriptions. The score is neither proof of authorship nor an AI-written fraction.
+
+</details>
 
 ${marker}`;
         try {
