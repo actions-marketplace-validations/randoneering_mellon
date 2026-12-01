@@ -7530,7 +7530,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 // src/inputs.mjs
-var DEFAULT_RESPONSE = "AI-assisted code is welcome. Please describe your work in your own words. This automated review can make mistakes. If this submission does not meet the repository's contribution policy, maintainers may close it. Contact a maintainer if you need help.";
+var DEFAULT_RESPONSE = "AI-assisted code is welcome. Please describe your work in your own words. If you have questions about the contribution policy, contact a maintainer.";
 var EVENT_LIMIT = 4 * 1024 * 1024;
 var RESPONSE_LIMIT = 32 * 1024;
 var ACCOUNT_PATTERN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?(?:\[bot\])?$/i;
@@ -12990,6 +12990,7 @@ function prepareSubmission(title, body = null) {
 }
 
 // src/moderation.mjs
+var responseMarkdown = new MarkdownItCallable("commonmark");
 var CUTOFF = 0.8;
 var REVIEW_LABEL2 = "mellon: review";
 var PROTOCOL = "mellon-submission-moderation-v1";
@@ -12999,6 +13000,16 @@ function safeFailure(message, state = {}) {
 }
 function validClassification(result) {
   return result && result.protocol_version === 1 && result.outcome === "classified" && Number.isFinite(result.robot_score) && result.robot_score >= 0 && result.robot_score <= 1 && typeof result.detector_revision === "string" && /^[a-f0-9]{40}$/.test(result.detector_revision) && /^[a-f0-9]{64}$/.test(result.model_sha256) && /^[a-f0-9]{64}$/.test(result.input_sha256);
+}
+function closeResponseMarkdown(response) {
+  const probe = response.replace(/\r\n?/g, "\n") + "\n\nMellon boundary";
+  const endLine = probe.split("\n").length;
+  const openFence = responseMarkdown.parse(probe, {}).find((token) => token.type === "fence" && token.map?.[1] === endLine)?.markup;
+  const closedFence = openFence ? `${response}
+${openFence}` : response;
+  return response.includes("<!--") ? `${closedFence}
+
+<!-- -->` : closedFence;
 }
 function markerFor(context, result) {
   return `<!-- ${PROTOCOL} repo=${context.repository} item=${context.number} input=${result.input_sha256} detector=${result.detector_revision} model=${result.model_sha256} -->`;
@@ -13257,11 +13268,27 @@ async function moderate({ getContext, getInputs, api, score, prepare = prepareSu
       let posted = Boolean(existing);
       if (!existing) {
         if (!await currentMatches(api, context)) return { outcome: "skipped", reason: "stale_before_comment", cutoff: CUTOFF, score: classified.robot_score, partial: false };
-        const body = `${policy.response}
+        const body = `${closeResponseMarkdown(policy.response)}
 
-Automated score: ${classified.robot_score} (cutoff ${CUTOFF}). Detector: ${classified.detector_revision}. Model SHA-256: ${classified.model_sha256}.
+<details>
+<summary>Why did Mellon flag this?</summary>
+
+- Automated score: ${classified.robot_score}
+- Cutoff: ${CUTOFF.toFixed(2)}
+- Detector revision: ${classified.detector_revision}
+- Model SHA-256: ${classified.model_sha256}
+
+Meeting the cutoff triggered review. This detector was trained on code comments and can misjudge issue and PR descriptions. The score is neither proof of authorship nor an AI-written fraction.
+
+</details>
 
 ${marker}`;
+        if ([...body].length > 65536) {
+          return safeFailure(
+            "Shorten the configured response or close its Markdown fence.",
+            { stage: "comment_render", category: "comment_too_long" }
+          );
+        }
         try {
           existing = await api.createComment({ ...context, body }, expectedLogin);
           if (!genuine(existing, marker, expectedLogin) || existing.body !== body) throw new Error("Created comment identity or content is invalid.");
@@ -13485,7 +13512,8 @@ async function writeOutputs(filename, content) {
 var FAILURE_CATEGORIES = /* @__PURE__ */ new Map([
   ["comment_inventory", /* @__PURE__ */ new Set(["comment_inventory_failed", "moderation_identity_migration_conflict", "moderation_identity_mismatch"])],
   ["comment_reconciliation", /* @__PURE__ */ new Set(["comment_reconciliation_failed", "moderation_identity_migration_conflict", "moderation_identity_mismatch"])],
-  ["comment_create", /* @__PURE__ */ new Set(["comment_unconfirmed"])]
+  ["comment_create", /* @__PURE__ */ new Set(["comment_unconfirmed"])],
+  ["comment_render", /* @__PURE__ */ new Set(["comment_too_long"])]
 ]);
 function normalizeResult(result) {
   const diagnostic = result?.outcome === "error" && FAILURE_CATEGORIES.get(result.stage)?.has(result.category) ? { stage: result.stage, category: result.category } : {};
@@ -13672,10 +13700,11 @@ Input SHA-256: ${result.provenance.inputSha256}` : ""}` : "";
   const labelNote = result.outcome === "flagged" && result.labelApplied ? "\n\nLabel: mellon: review" : "";
   const uncertainty = result.outcome === "error" && result.uncertainty ? "\n\nResponse confirmation: uncertain" : "";
   const identityNote = result.category === "moderation_identity_migration_conflict" ? "\nManual review required. Retry with the default identity (github-actions[bot]) only when it is the sole response identity. Switching configuration cannot re-author comments." : result.category === "moderation_identity_mismatch" ? "\nManual review required. Check that the token and moderation-bot-login match. Another Bot response is not trusted confirmation." : "";
+  const sizeNote = result.category === "comment_too_long" ? "\nShorten the configured response or close its Markdown fence. No comment was posted." : "";
   const diagnostic = result.stage && result.category ? `
 
 Failure stage: ${result.stage}
-Failure category: ${result.category}${identityNote}` : "";
+Failure category: ${result.category}${identityNote}${sizeNote}` : "";
   const setupNote = result.outcomeLabelsIncomplete ? "\n\nOutcome-label setup is incomplete. Create missing review outcome labels manually in repository settings." : "";
   try {
     const handle = await open(filename, "a");

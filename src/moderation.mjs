@@ -1,10 +1,13 @@
 import { createEligibleContinuation, DEFAULT_MODERATION_BOT_LOGIN, isTrustedModerationAuthor } from './inputs.mjs';
 import { OUTCOME_LABELS } from './github.mjs';
 import { prepareSubmission } from './prepare.mjs';
+import MarkdownIt from 'markdown-it';
+
+const responseMarkdown = new MarkdownIt('commonmark');
 
 export const CUTOFF = 0.8;
 const REVIEW_LABEL = 'mellon: review';
-export const DEFAULT_RESPONSE = "AI-assisted code is welcome. Please describe your work in your own words. This automated review can make mistakes. If this submission does not meet the repository's contribution policy, maintainers may close it. Contact a maintainer if you need help.";
+export const DEFAULT_RESPONSE = "AI-assisted code is welcome. Please describe your work in your own words. If you have questions about the contribution policy, contact a maintainer.";
 const PROTOCOL = 'mellon-submission-moderation-v1';
 
 function safeFailure(message, state = {}) {
@@ -17,6 +20,19 @@ function validClassification(result) {
     result.robot_score >= 0 && result.robot_score <= 1 && typeof result.detector_revision === 'string' &&
     /^[a-f0-9]{40}$/.test(result.detector_revision) && /^[a-f0-9]{64}$/.test(result.model_sha256) &&
     /^[a-f0-9]{64}$/.test(result.input_sha256);
+}
+
+function closeResponseMarkdown(response) {
+  // An unclosed fence consumes the next paragraph. Fences inside comments do not.
+  const probe = response.replace(/\r\n?/g, '\n') + '\n\nMellon boundary';
+  const endLine = probe.split('\n').length;
+  const openFence = responseMarkdown.parse(probe, {}).find(token =>
+    token.type === 'fence' && token.map?.[1] === endLine)?.markup;
+  // Keep the configured bytes intact, but end an open fence before our Markdown.
+  const closedFence = openFence ? `${response}\n${openFence}` : response;
+  // This invisible boundary also terminates an unfinished HTML comment. It is
+  // harmless when the opener was already closed or was literal code content.
+  return response.includes('<!--') ? `${closedFence}\n\n<!-- -->` : closedFence;
 }
 
 function markerFor(context, result) {
@@ -246,7 +262,25 @@ export async function moderate({ getContext, getInputs, api, score, prepare = pr
       let posted = Boolean(existing);
       if (!existing) {
         if (!await currentMatches(api, context)) return { outcome: 'skipped', reason: 'stale_before_comment', cutoff: CUTOFF, score: classified.robot_score, partial: false };
-        const body = `${policy.response}\n\nAutomated score: ${classified.robot_score} (cutoff ${CUTOFF}). Detector: ${classified.detector_revision}. Model SHA-256: ${classified.model_sha256}.\n\n${marker}`;
+        const body = `${closeResponseMarkdown(policy.response)}
+
+<details>
+<summary>Why did Mellon flag this?</summary>
+
+- Automated score: ${classified.robot_score}
+- Cutoff: ${CUTOFF.toFixed(2)}
+- Detector revision: ${classified.detector_revision}
+- Model SHA-256: ${classified.model_sha256}
+
+Meeting the cutoff triggered review. This detector was trained on code comments and can misjudge issue and PR descriptions. The score is neither proof of authorship nor an AI-written fraction.
+
+</details>
+
+${marker}`;
+        if ([...body].length > 65_536) {
+          return safeFailure('Shorten the configured response or close its Markdown fence.',
+            { stage: 'comment_render', category: 'comment_too_long' });
+        }
         try {
           existing = await api.createComment({ ...context, body }, expectedLogin);
           if (!genuine(existing, marker, expectedLogin) || existing.body !== body) throw new Error('Created comment identity or content is invalid.');
