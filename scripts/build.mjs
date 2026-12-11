@@ -26,7 +26,7 @@ if (!index) throw new Error('esbuild did not produce index.mjs');
 const imports = built.metafile.outputs[Object.keys(built.metafile.outputs)[0]].imports;
 const unexpected = imports.filter(item => !item.external && item.kind !== 'import-statement');
 if (unexpected.length > 0) throw new Error('unexpected unresolved bundle imports');
-await mkdir(output, { recursive: true });
+await mkdir(path.join(output, 'detector', 'vendor'), { recursive: true });
 await writeFile(path.join(output, 'index.mjs'), index.contents);
 
 const scorer = await build({

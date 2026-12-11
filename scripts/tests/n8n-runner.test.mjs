@@ -9,7 +9,7 @@ import {
 
 const sha = 'a'.repeat(40);
 const request = () => ({
-  repository: 'randoneering/mellon', event_name: 'workflow_dispatch', ref: 'refs/heads/main',
+  repository: 'randoneeringllc/mellon', event_name: 'workflow_dispatch', ref: 'refs/heads/main',
   branch: 'n8n/issue-42', source_sha: sha, request_id: 'n8n-123',
 });
 const runtime = () => ({ run_id: '123456', run_attempt: '1', workflow_sha: 'b'.repeat(40) });
@@ -40,7 +40,7 @@ test('accepts only a complete main-workflow dispatch bound to an issue branch', 
 });
 
 for (const [field, value] of [
-  ['repository', 'someone/else'], ['event_name', 'pull_request_target'],
+  ['repository', 'randoneering/mellon'], ['repository', 'someone/else'], ['event_name', 'pull_request_target'],
   ['ref', 'refs/heads/unreviewed-workflow'], ['branch', 'main'],
   ['branch', 'n8n/issue-0'], ['branch', 'n8n/issue-42; echo injected'],
   ['branch', 'n8n/issue-' + '1'.repeat(100)],
@@ -61,7 +61,7 @@ test('checks the requested branch with a read token and refuses redirects', asyn
     options = o;
     return { status: 200, json: async () => ({ object: { type: 'commit', sha } }) };
   });
-  assert.equal(url, 'https://api.github.com/repos/randoneering/mellon/git/ref/heads/n8n/issue-42');
+  assert.equal(url, 'https://api.github.com/repos/randoneeringllc/mellon/git/ref/heads/n8n/issue-42');
   assert.equal(options.redirect, 'manual');
   assert.equal(options.headers.Authorization, 'Bearer read-token');
 });
@@ -118,7 +118,7 @@ test('sanitizes failures when a command cannot start', () => {
 test('binds the manifest to the source, workflow, request, run, and file bytes', () => {
   const manifest = buildManifest(request(), files(), runtime());
   assert.equal(manifest.version, 1);
-  assert.equal(manifest.repository, 'randoneering/mellon');
+  assert.equal(manifest.repository, 'randoneeringllc/mellon');
   assert.equal(manifest.source_sha, sha);
   assert.equal(manifest.workflow_sha, 'b'.repeat(40));
   assert.equal(manifest.branch, 'n8n/issue-42');

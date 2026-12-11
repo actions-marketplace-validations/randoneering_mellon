@@ -468,6 +468,7 @@ test('result normalization accepts only fixed operational diagnostics', () => {
     ['comment_reconciliation', 'moderation_identity_mismatch'],
     ['comment_reconciliation', 'comment_reconciliation_failed'],
     ['comment_create', 'comment_unconfirmed'],
+    ['comment_render', 'comment_too_long'],
   ];
   for (const [stage, category] of accepted) {
     const result = normalizeResult({ outcome: 'error', stage, category, error: 'private error' });
